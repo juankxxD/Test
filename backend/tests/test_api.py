@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
@@ -188,6 +189,29 @@ def test_preview_page_has_live_stream_and_status_script(
     assert "Eliminar evaluación y fotos" in response.text
 
 
+def test_main_page_includes_posture_observation_section(
+    camera_client: tuple[FastAPI, FakeCameraService, FakePoseService],
+) -> None:
+    application, _, _ = camera_client
+
+    response = get(application, "/")
+
+    assert response.status_code == 200
+    html = response.text
+    observation_section = html.index("Análisis postural y observaciones")
+    technical_metrics = html.index("Métricas por vista")
+    assert observation_section < technical_metrics
+    assert (
+        "Sus resultados son orientativos y no constituyen un diagnóstico médico."
+        in html
+    )
+    assert 'id="observation-views"' in html
+    assert 'id="views-requiring-review"' in html
+    assert "Mediciones que requieren atención" in html
+    assert "Perspectivas que requieren revisión" in html
+    assert "Detalle por perspectiva" in html
+
+
 def test_standing_evaluation_captures_four_views_and_can_be_deleted(
     camera_client: tuple[FastAPI, FakeCameraService, FakePoseService],
 ) -> None:
@@ -253,6 +277,9 @@ def test_evaluation_endpoint_distinguishes_capture_completion_and_caches_result(
     assert incomplete["capture_session_complete"] is False
     assert incomplete["posture_evaluation_status"] == "not_assessable"
     assert incomplete["posture_evaluation_available"] is False
+    assert incomplete["posture_observations"]["status"] == "not_assessable"
+    assert incomplete["posture_observations"]["capture_session_complete"] is False
+    assert incomplete["posture_observations"]["aspects_observed"] == []
     assert pose.detect_calls == 0
 
     for view in VIEWS:
@@ -275,6 +302,15 @@ def test_evaluation_endpoint_distinguishes_capture_completion_and_caches_result(
     assert complete_but_unassessable["posture_evaluation_status"] == (
         "not_assessable"
     )
+    assert complete_but_unassessable["posture_observations"]["status"] == (
+        "not_assessable"
+    )
+    assert complete_but_unassessable["posture_observations"][
+        "posture_evaluation_available"
+    ] is True
+    assert complete_but_unassessable["posture_observations"][
+        "aspects_observed"
+    ] == []
     assert len(complete_but_unassessable["posture_evaluation"]["source_sha256"]) == 4
     assert complete_but_unassessable["posture_evaluation"]["thresholds"] == {
         "image_aspect_ratio": 4 / 3,
@@ -292,6 +328,33 @@ def test_evaluation_endpoint_distinguishes_capture_completion_and_caches_result(
     ]
     assert pose.detect_calls == 4
 
+    manifest_path = (
+        application.state.test_evaluation_storage_dir
+        / evaluation_id
+        / "evaluation.json"
+    )
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["posture_evaluation"]["method"] = "geometric_heuristic_v2"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    recalculated_for_method = get(
+        application, f"/api/evaluations/{evaluation_id}"
+    ).json()
+    assert recalculated_for_method["posture_evaluation"]["method"] == (
+        "geometric_heuristic_v3"
+    )
+    assert pose.detect_calls == 8
+
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["posture_evaluation"]["thresholds"]["maximum_tilt_degrees"] = 4.0
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    recalculated_for_threshold = get(
+        application, f"/api/evaluations/{evaluation_id}"
+    ).json()
+    assert recalculated_for_threshold["posture_evaluation"]["thresholds"][
+        "maximum_tilt_degrees"
+    ] == 5.0
+    assert pose.detect_calls == 12
+
     stored_image = (
         application.state.test_evaluation_storage_dir / evaluation_id / "front.jpg"
     )
@@ -300,10 +363,10 @@ def test_evaluation_endpoint_distinguishes_capture_completion_and_caches_result(
     assert recalculated["posture_evaluation"]["source_sha256"] != (
         complete_but_unassessable["posture_evaluation"]["source_sha256"]
     )
-    assert pose.detect_calls == 8
+    assert pose.detect_calls == 16
 
     get(application, f"/api/evaluations/{evaluation_id}")
-    assert pose.detect_calls == 8
+    assert pose.detect_calls == 16
 
 
 def test_evaluation_capture_rejects_unknown_views(

@@ -90,7 +90,7 @@ class GeometricPostureEvaluationService:
         return {
             "capture_session_complete": capture_session_complete,
             "posture_evaluation_status": status,
-            "method": "geometric_heuristic_v1",
+            "method": "geometric_heuristic_v3",
             "medical_disclaimer": (
                 "Evaluación geométrica experimental; no es un diagnóstico médico "
                 "ni una recomendación clínica."
@@ -195,14 +195,23 @@ class GeometricPostureEvaluationService:
                 "Los landmarks coinciden; no se puede calcular la inclinación.",
                 threshold=self._thresholds.maximum_tilt_degrees,
             )
-        value = degrees(
+        raw_angle = degrees(
             atan2(dy / self._thresholds.image_aspect_ratio, dx)
         )
+        value = (raw_angle + 90) % 180 - 90
         exceeded = abs(value) > self._thresholds.maximum_tilt_degrees
         lower_side = (
-            "el lado derecho de la imagen"
+            "el lado derecho de la imagen queda más bajo"
             if value > 0
-            else "el lado izquierdo de la imagen"
+            else "el lado izquierdo de la imagen queda más bajo"
+            if value < 0
+            else "no se aprecia inclinación respecto a la horizontal"
+        )
+        threshold_observation = (
+            f"supera el umbral heurístico de "
+            f"{self._thresholds.maximum_tilt_degrees:.1f}°"
+            if exceeded
+            else "está dentro del umbral heurístico"
         )
         return self._metric(
             name,
@@ -213,12 +222,8 @@ class GeometricPostureEvaluationService:
             "exceeds_threshold" if exceeded else "within_threshold",
             (left_id, right_id),
             (
-                f"{label}: {abs(value):.1f}°; supera el umbral heurístico de "
-                f"{self._thresholds.maximum_tilt_degrees:.1f}°; {lower_side} "
-                "queda más bajo."
-                if exceeded
-                else f"{label}: {abs(value):.1f}°, dentro del umbral "
-                "heurístico."
+                f"{label}: inclinación {value:+.2f}°; {lower_side}; "
+                f"{threshold_observation}."
             ),
         )
 
@@ -290,20 +295,24 @@ class GeometricPostureEvaluationService:
             "left": (7, 11, 23, 25, 27),
             "right": (8, 12, 24, 26, 28),
         }
-        side_scores = {}
+        valid_sides: dict[
+            str, tuple[float, list[Mapping[str, Any]]]
+        ] = {}
         for side, landmark_ids in side_landmarks.items():
-            score = 0.0
-            for landmark_id in landmark_ids:
-                point = points.get(landmark_id)
-                visibility = point.get("visibility") if point else None
-                if self._finite_number(visibility):
-                    score += float(visibility)
-            side_scores[side] = score
-        selected_side = max(side_scores, key=side_scores.get)
-        ids = side_landmarks[selected_side]
+            chain = self._visible_points(points, landmark_ids)
+            if chain is not None:
+                score = sum(float(point["visibility"]) for point in chain)
+                valid_sides[side] = (score, chain)
+
+        selected_side = (
+            max(valid_sides, key=lambda side: valid_sides[side][0])
+            if valid_sides
+            else None
+        )
+        selected = valid_sides[selected_side][1] if selected_side else None
+        ids = side_landmarks[selected_side or "left"]
         names = ("ear", "shoulder", "hip", "knee", "ankle")
         labels = ("Oreja", "Hombro", "Cadera", "Rodilla", "Tobillo")
-        selected = self._visible_points(points, ids)
         metrics: list[dict[str, Any]] = []
         if selected is None:
             for name, label in zip(names, labels, strict=True):
@@ -339,6 +348,18 @@ class GeometricPostureEvaluationService:
                 / body_span
             )
             exceeded = abs(offset) > self._thresholds.maximum_profile_alignment_ratio
+            direction = (
+                "hacia la derecha de la imagen"
+                if offset > 0
+                else "hacia la izquierda de la imagen"
+                if offset < 0
+                else "sin desviación horizontal"
+            )
+            threshold_observation = (
+                "supera el umbral heurístico"
+                if exceeded
+                else "está dentro del umbral heurístico"
+            )
             metrics.append(
                 self._metric(
                     f"profile_{name}_alignment",
@@ -350,10 +371,8 @@ class GeometricPostureEvaluationService:
                     (ids[index], ids[4]),
                     (
                         f"{label}: desviación horizontal normalizada "
-                        f"{abs(offset):.3f}; supera el umbral heurístico."
-                        if exceeded
-                        else f"{label}: desviación horizontal normalizada "
-                        f"{abs(offset):.3f}, dentro del umbral heurístico."
+                        f"{offset:+.3f}, {direction} respecto al tobillo; "
+                        f"{threshold_observation}."
                     ),
                 )
             )
@@ -365,6 +384,11 @@ class GeometricPostureEvaluationService:
             "knee_to_ankle",
         )
         segment_angles: list[float | None] = []
+        segment_comparisons = (
+            ("oreja-hombro", "hombro-cadera"),
+            ("hombro-cadera", "cadera-rodilla"),
+            ("cadera-rodilla", "rodilla-tobillo"),
+        )
         for index, segment_name in enumerate(segment_names):
             upper = selected[index]
             lower = selected[index + 1]
@@ -408,7 +432,8 @@ class GeometricPostureEvaluationService:
             first = segment_angles[index]
             second = segment_angles[index + 1]
             name = f"profile_segment_deviation_{index + 1}"
-            label = "Cambio angular entre segmentos consecutivos"
+            first_segment, second_segment = segment_comparisons[index]
+            label = f"Cambio angular {first_segment} / {second_segment}"
             if first is None or second is None:
                 metrics.append(
                     self._unavailable_metric(

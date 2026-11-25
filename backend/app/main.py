@@ -38,6 +38,7 @@ from app.services.evaluation_service import (
 from app.services.geometric_posture_evaluation_service import (
     GeometricPostureEvaluationService,
 )
+from app.services.posture_observation_service import PostureObservationService
 from app.services.pose_service import (
     InvalidPoseImageError,
     PoseModelUnavailableError,
@@ -90,6 +91,20 @@ INDEX_HTML = """<!doctype html>
                          border-top: 1px solid #26334d; }
     .evaluation-metric p, .evaluation-view p { margin: 6px 0; color: #cbd5e1; }
     .evaluation-meta { color: #cbd5e1; }
+    .observation-views { display: grid;
+                         grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+                         gap: 12px; margin-top: 12px; }
+    .observation-view { min-width: 0; padding: 12px; background: #0b1020;
+                        border: 1px solid #26334d; border-radius: 10px; }
+    .observation-item { margin-top: 10px; padding: 10px;
+                        border-left: 3px solid #64748b;
+                        background: #151e32; border-radius: 6px; }
+    .severity-info { border-left-color: #38bdf8; }
+    .severity-attention { border-left-color: #facc15; }
+    .severity-review { border-left-color: #fb7185; }
+    .severity-unknown { border-left-color: #94a3b8; }
+    .observation-item h6 { margin: 0 0 6px; font-size: 14px; }
+    .observation-item p { margin: 0; color: #cbd5e1; line-height: 1.45; }
   </style>
 </head>
 <body>
@@ -123,6 +138,18 @@ INDEX_HTML = """<!doctype html>
         <ul id="evaluation-summary"></ul>
         <h4>Fotografías capturadas</h4>
         <div id="evaluation-photos" class="evaluation-photos"></div>
+        <section id="posture-observations" aria-labelledby="posture-observations-title">
+          <h4 id="posture-observations-title">Análisis postural y observaciones</h4>
+          <p id="observation-disclaimer" class="evaluation-meta">Este análisis utiliza mediciones geométricas y reglas heurísticas experimentales. Sus resultados son orientativos y no constituyen un diagnóstico médico.</p>
+          <p id="observation-summary" class="evaluation-meta"></p>
+          <p id="observation-status"></p>
+          <h5>Mediciones que requieren atención</h5>
+          <ul id="observed-aspects"></ul>
+          <h5>Perspectivas que requieren revisión</h5>
+          <ul id="views-requiring-review"></ul>
+          <h5>Detalle por perspectiva</h5>
+          <div id="observation-views" class="observation-views"></div>
+        </section>
         <h4>Métricas por vista</h4>
         <div id="evaluation-view-results" class="evaluation-view-results"></div>
       </div>
@@ -195,6 +222,11 @@ INDEX_HTML = """<!doctype html>
       degrees_from_vertical: "° desde la vertical",
       torso_height_ratio: "proporción de la altura del torso",
       body_height_ratio: "proporción de la altura visible"
+    };
+    const OBSERVATION_SEVERITY_LABELS = {
+      info: "Información",
+      attention: "Atención",
+      review: "Revisión"
     };
     const VIEW_ORDER = ["front", "left", "back", "right"];
 
@@ -443,6 +475,114 @@ INDEX_HTML = """<!doctype html>
       return badge;
     }
 
+    function observationSeverityClass(severity) {
+      if (severity === "info") return "severity-info";
+      if (severity === "attention") return "severity-attention";
+      if (severity === "review") return "severity-review";
+      return "severity-unknown";
+    }
+
+    function renderPostureObservations(data) {
+      const disclaimer = document.getElementById("observation-disclaimer");
+      disclaimer.textContent = data && data.disclaimer
+        ? data.disclaimer
+        : "Este análisis utiliza mediciones geométricas y reglas heurísticas " +
+          "experimentales. Sus resultados son orientativos y no constituyen " +
+          "un diagnóstico médico.";
+      document.getElementById("observation-summary").textContent =
+        data && data.summary
+          ? data.summary
+          : "No hay un resumen de observaciones disponible.";
+
+      const status = data && data.status;
+      const statusElement = document.getElementById("observation-status");
+      statusElement.replaceChildren();
+      statusElement.append("Estado general: ");
+      addStateBadge(statusElement, status, EVALUATION_STATUS_LABELS);
+
+      const aspects = document.getElementById("observed-aspects");
+      aspects.replaceChildren();
+      const observedAspects = data && Array.isArray(data.aspects_observed)
+        ? data.aspects_observed
+        : [];
+      if (observedAspects.length === 0) {
+        const emptyAspect = document.createElement("li");
+        emptyAspect.textContent = status === "ready"
+          ? "No se identificaron métricas que superen los umbrales heurísticos."
+          : "No hay aspectos concluyentes con la información disponible.";
+        aspects.append(emptyAspect);
+      } else {
+        for (const aspect of observedAspects) {
+          const item = document.createElement("li");
+          item.textContent = String(aspect);
+          aspects.append(item);
+        }
+      }
+
+      const reviewViews = document.getElementById("views-requiring-review");
+      reviewViews.replaceChildren();
+      const viewsRequiringReview =
+        data && Array.isArray(data.views_requiring_review)
+          ? data.views_requiring_review
+          : [];
+      if (viewsRequiringReview.length === 0) {
+        const emptyReview = document.createElement("li");
+        emptyReview.textContent = status === "ready"
+          ? "Ninguna perspectiva evaluable requiere revisión."
+          : "El informe no identifica perspectivas que requieran revisión.";
+        reviewViews.append(emptyReview);
+      } else {
+        for (const viewLabel of viewsRequiringReview) {
+          const item = document.createElement("li");
+          item.textContent = String(viewLabel);
+          reviewViews.append(item);
+        }
+      }
+
+      const viewContainer = document.getElementById("observation-views");
+      viewContainer.replaceChildren();
+      const views = data && data.views && typeof data.views === "object"
+        ? data.views
+        : {};
+      for (const view of VIEW_ORDER) {
+        const viewData = views[view] || {};
+        const card = document.createElement("div");
+        card.className = "observation-view";
+        const heading = document.createElement("h5");
+        heading.textContent = viewData.label ||
+          EVALUATION_VIEW_LABELS[view];
+        card.append(heading);
+        addStateBadge(
+          card,
+          viewData.status,
+          EVALUATION_STATUS_LABELS
+        );
+
+        const observations = Array.isArray(viewData.observations)
+          ? viewData.observations
+          : [];
+        if (observations.length === 0) {
+          const emptyView = document.createElement("p");
+          emptyView.textContent =
+            "No hay observaciones disponibles para esta perspectiva.";
+          card.append(emptyView);
+        }
+        for (const observation of observations) {
+          const item = document.createElement("div");
+          const severity = observationSeverityClass(observation.severity);
+          item.className = "observation-item " + severity;
+          const title = document.createElement("h6");
+          title.textContent = observation.title || "Observación";
+          const description = document.createElement("p");
+          description.textContent = observation.description ||
+            "No se proporcionó una explicación.";
+          item.append(title, description);
+          card.append(item);
+        }
+        viewContainer.append(card);
+      }
+    }
+
     function renderEvaluationReport(data) {
       const report = data.posture_evaluation;
       if (!report || typeof report !== "object") {
@@ -511,6 +651,8 @@ INDEX_HTML = """<!doctype html>
         }
         photos.append(card);
       }
+
+      renderPostureObservations(data.posture_observations);
 
       const viewResults = document.getElementById("evaluation-view-results");
       viewResults.replaceChildren();
@@ -838,6 +980,12 @@ def get_geometric_posture_evaluation_service(
     return request.app.state.geometric_posture_evaluation_service
 
 
+def get_posture_observation_service(
+    request: Request,
+) -> PostureObservationService:
+    return request.app.state.posture_observation_service
+
+
 def get_dataset_export_service(request: Request) -> DatasetExportService:
     return request.app.state.dataset_export_service
 
@@ -887,6 +1035,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.geometric_posture_evaluation_service = (
         GeometricPostureEvaluationService()
     )
+    application.state.posture_observation_service = PostureObservationService()
 
     @application.get("/", response_class=HTMLResponse, include_in_schema=False)
     async def index() -> HTMLResponse:
@@ -1162,7 +1311,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             GeometricPostureEvaluationService,
             Depends(get_geometric_posture_evaluation_service),
         ],
+        observation_service: Annotated[
+            PostureObservationService,
+            Depends(get_posture_observation_service),
+        ],
     ) -> dict[str, Any]:
+        def add_observations(result: dict[str, Any]) -> dict[str, Any]:
+            result["posture_observations"] = observation_service.generate(
+                result["posture_evaluation"],
+                posture_evaluation_available=(
+                    result["posture_evaluation_available"] is True
+                ),
+            )
+            return result
+
         try:
             evaluation = await asyncio.to_thread(
                 evaluations.get, evaluation_id
@@ -1178,13 +1340,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         for view in missing_views
                     },
                 )
-                return {
+                return add_observations({
                     **evaluation,
                     "capture_session_complete": False,
                     "posture_evaluation_status": "not_assessable",
                     "posture_evaluation_available": False,
                     "posture_evaluation": report,
-                }
+                })
 
             images: dict[str, bytes] = {}
             source_hashes: dict[str, str] = {}
@@ -1212,18 +1374,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     capture_session_complete=False,
                     unavailable_reasons=unavailable_reasons,
                 )
-                return {
+                return add_observations({
                     **evaluation,
                     "capture_session_complete": False,
                     "posture_evaluation_status": "not_assessable",
                     "posture_evaluation_available": False,
                     "posture_evaluation": report,
-                }
+                })
 
             cached_report = evaluation.get("posture_evaluation")
             if (
                 isinstance(cached_report, dict)
-                and cached_report.get("method") == "geometric_heuristic_v1"
+                and cached_report.get("method") == "geometric_heuristic_v3"
                 and cached_report.get("capture_session_complete") is True
                 and cached_report.get("thresholds")
                 == geometric_evaluator.threshold_configuration()
@@ -1231,7 +1393,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 and cached_report.get("posture_evaluation_status")
                 in {"ready", "needs_review", "not_assessable"}
             ):
-                return {
+                return add_observations({
                     **evaluation,
                     "capture_session_complete": True,
                     "posture_evaluation_available": True,
@@ -1239,7 +1401,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         cached_report["posture_evaluation_status"]
                     ),
                     "posture_evaluation": cached_report,
-                }
+                })
 
             pose_results: dict[str, dict[str, Any]] = {}
             for view in VIEWS:
@@ -1268,7 +1430,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 evaluation_id,
                 report,
             )
-            return {
+            return add_observations({
                 **evaluation,
                 "capture_session_complete": True,
                 "posture_evaluation_available": True,
@@ -1276,7 +1438,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     report["posture_evaluation_status"]
                 ),
                 "posture_evaluation": report,
-            }
+            })
         except EvaluationNotFoundError as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
         except EvaluationConflictError as error:
