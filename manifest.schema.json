@@ -1,0 +1,617 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.org/posture-ai/schemas/manifest.schema.json",
+  "title": "Posture AI capture manifest row",
+  "description": "One capture attempt. Capture, storage, integrity and landmark-processing statuses are independent; session completeness and posture evaluability are cross-record results.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "protocol_version",
+    "participant_id",
+    "session_id",
+    "capture_id",
+    "view",
+    "protocol_order",
+    "attempt",
+    "capture_status",
+    "capture_quality_status",
+    "selected_for_view",
+    "storage_status",
+    "integrity_status",
+    "integrity_observed_sha256",
+    "landmark_status",
+    "orientation_confirmed",
+    "orientation_confirmation_source",
+    "recorded_at_utc",
+    "captured_at_utc",
+    "camera_model",
+    "firmware_version",
+    "capture_software_version",
+    "setup_measurement_status",
+    "camera_distance_m",
+    "camera_height_m",
+    "camera_pitch_deg",
+    "camera_roll_deg",
+    "lighting_note",
+    "background_note",
+    "clothing_or_occlusion_note",
+    "image_format",
+    "image_retention_status",
+    "image_path",
+    "sha256",
+    "width",
+    "height",
+    "size_bytes",
+    "landmarks_path",
+    "consent_ref",
+    "capture_error_code",
+    "storage_error_code",
+    "integrity_error_code",
+    "landmark_error_code",
+    "session_error_code",
+    "quality_note"
+  ],
+  "properties": {
+    "schema_version": {"type": "string", "const": "1.0.0-draft"},
+    "protocol_version": {"type": "string", "minLength": 1},
+    "participant_id": {
+      "type": "string",
+      "pattern": "^P-[A-Za-z0-9_-]+$"
+    },
+    "session_id": {"type": "string", "format": "uuid"},
+    "capture_id": {"type": "string", "format": "uuid"},
+    "view": {
+      "type": "string",
+      "enum": ["front", "left_profile", "back", "right_profile"]
+    },
+    "protocol_order": {"type": "integer", "minimum": 1, "maximum": 4},
+    "attempt": {"type": "integer", "minimum": 0},
+    "capture_status": {
+      "type": "string",
+      "enum": ["captured", "failed", "missing"],
+      "description": "Acquisition outcome only; later storage, integrity or processing failures do not change captured."
+    },
+    "capture_quality_status": {
+      "type": "string",
+      "enum": ["usable", "repeat_requested", "not_assessable", "needs_review", "pending"],
+      "description": "Technical image-quality assessment; independent of orientation, storage and pose processing."
+    },
+    "selected_for_view": {
+      "type": "boolean",
+      "description": "Selects an image for a view based on capture, quality, orientation, storage and verified integrity; MediaPipe success is not required."
+    },
+    "storage_status": {
+      "type": "string",
+      "enum": ["stored", "write_failed", "discarded_by_policy", "not_received", "not_attempted"]
+    },
+    "integrity_status": {
+      "type": "string",
+      "enum": ["not_applicable", "pending", "verified", "sha256_mismatch", "verification_error"]
+    },
+    "integrity_observed_sha256": {
+      "type": ["string", "null"],
+      "pattern": "^[a-fA-F0-9]{64}$",
+      "description": "Digest recomputed by reading the stored JPEG during integrity verification; equality with sha256 requires code."
+    },
+    "landmark_status": {
+      "type": "string",
+      "enum": ["succeeded", "no_pose", "error", "not_run", "pending"],
+      "description": "Processing outcome only; no_pose is a completed processing result without pose detection."
+    },
+    "orientation_confirmed": {"type": "boolean"},
+    "orientation_confirmation_source": {
+      "type": "string",
+      "enum": ["participant", "operator", "not_confirmed"]
+    },
+    "recorded_at_utc": {"type": "string", "format": "date-time"},
+    "captured_at_utc": {"type": ["string", "null"], "format": "date-time"},
+    "camera_model": {"type": ["string", "null"]},
+    "firmware_version": {"type": ["string", "null"]},
+    "capture_software_version": {"type": ["string", "null"]},
+    "camera_model_source": {
+      "type": ["string", "null"],
+      "enum": ["device_status", "unavailable", null]
+    },
+    "firmware_version_source": {
+      "type": ["string", "null"],
+      "enum": ["device_status", "unavailable", null]
+    },
+    "capture_software_version_source": {
+      "type": ["string", "null"],
+      "enum": ["backend_runtime", "unavailable", null]
+    },
+    "setup_metadata_source": {
+      "type": ["string", "null"],
+      "enum": ["operator", "not_recorded", null]
+    },
+    "setup_measurement_status": {
+      "type": "string",
+      "enum": ["measured", "provisional", "not_recorded"]
+    },
+    "camera_distance_m": {"type": ["number", "null"], "exclusiveMinimum": 0},
+    "camera_height_m": {"type": ["number", "null"], "exclusiveMinimum": 0},
+    "camera_pitch_deg": {"type": ["number", "null"]},
+    "camera_roll_deg": {"type": ["number", "null"]},
+    "lighting_note": {"type": ["string", "null"], "maxLength": 300},
+    "background_note": {"type": ["string", "null"], "maxLength": 300},
+    "clothing_or_occlusion_note": {"type": ["string", "null"], "maxLength": 300},
+    "image_format": {
+      "type": ["string", "null"],
+      "enum": ["image/jpeg", null]
+    },
+    "image_retention_status": {
+      "type": ["string", "null"],
+      "enum": ["stored", "discarded_by_policy", "not_received", null],
+      "description": "Retained for compatibility; storage_status is authoritative for the write outcome."
+    },
+    "image_path": {"type": ["string", "null"], "minLength": 1},
+    "sha256": {
+      "type": ["string", "null"],
+      "pattern": "^[a-fA-F0-9]{64}$",
+      "description": "SHA-256 computed over the stored original JPEG bytes."
+    },
+    "width": {"type": ["integer", "null"], "minimum": 1},
+    "height": {"type": ["integer", "null"], "minimum": 1},
+    "size_bytes": {"type": ["integer", "null"], "minimum": 1},
+    "landmarks_path": {"type": ["string", "null"], "minLength": 1},
+    "consent_ref": {
+      "type": ["string", "null"],
+      "description": "Pseudonymous reference only; never store the consent form or direct identifiers here."
+    },
+    "capture_error_code": {
+      "type": ["string", "null"],
+      "enum": [
+        "camera_timeout",
+        "invalid_jpeg",
+        "image_decode_error",
+        "storage_write_error",
+        "sha256_mismatch",
+        "integrity_verification_error",
+        "pose_model_unavailable",
+        "invalid_pose_image",
+        "pose_service_error",
+        "participant_cancelled",
+        "incomplete_session",
+        "other",
+        null
+      ]
+    },
+    "storage_error_code": {"$ref": "#/$defs/nullableErrorCode"},
+    "integrity_error_code": {"$ref": "#/$defs/nullableErrorCode"},
+    "landmark_error_code": {"$ref": "#/$defs/nullableErrorCode"},
+    "session_error_code": {"$ref": "#/$defs/nullableErrorCode"},
+    "error_stage": {
+      "type": ["string", "null"],
+      "enum": ["capture", "storage", "integrity", "landmarks", "session", null],
+      "description": "Legacy single-error stage; stage-specific error code fields are authoritative."
+    },
+    "error_code": {
+      "type": ["string", "null"],
+      "enum": [
+        "camera_timeout",
+        "invalid_jpeg",
+        "image_decode_error",
+        "storage_write_error",
+        "sha256_mismatch",
+        "integrity_verification_error",
+        "pose_model_unavailable",
+        "invalid_pose_image",
+        "pose_service_error",
+        "participant_cancelled",
+        "incomplete_session",
+        "other",
+        null
+      ],
+      "description": "Legacy single-error code retained for migration; use stage-specific error codes for new records."
+    },
+    "quality_note": {"type": ["string", "null"], "maxLength": 500}
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {"capture_status": {"const": "captured"}},
+        "required": ["capture_status"]
+      },
+      "then": {
+        "required": ["captured_at_utc"],
+        "properties": {
+          "attempt": {"minimum": 1},
+          "captured_at_utc": {"type": "string"},
+          "storage_status": {
+            "enum": ["stored", "write_failed", "discarded_by_policy"]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"capture_status": {"const": "failed"}},
+        "required": ["capture_status"]
+      },
+      "then": {
+        "required": ["capture_error_code"],
+        "properties": {
+          "attempt": {"minimum": 1},
+          "selected_for_view": {"const": false},
+          "capture_quality_status": {
+            "enum": ["not_assessable", "needs_review"]
+          },
+          "storage_status": {"const": "not_received"},
+          "integrity_status": {"const": "not_applicable"},
+          "integrity_observed_sha256": {"type": "null"},
+          "image_retention_status": {"const": "not_received"},
+          "landmark_status": {"const": "not_run"},
+          "image_path": {"type": "null"},
+          "sha256": {"type": "null"},
+          "width": {"type": "null"},
+          "height": {"type": "null"},
+          "size_bytes": {"type": "null"},
+          "image_format": {"type": "null"},
+          "landmarks_path": {"type": "null"},
+          "capture_error_code": {
+            "enum": [
+              "camera_timeout",
+              "participant_cancelled",
+              "other"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"capture_status": {"const": "missing"}},
+        "required": ["capture_status"]
+      },
+      "then": {
+        "required": ["session_error_code"],
+        "properties": {
+          "attempt": {"const": 0},
+          "selected_for_view": {"const": false},
+          "capture_quality_status": {"const": "not_assessable"},
+          "orientation_confirmed": {"const": false},
+          "orientation_confirmation_source": {"const": "not_confirmed"},
+          "captured_at_utc": {"type": "null"},
+          "storage_status": {"const": "not_attempted"},
+          "integrity_status": {"const": "not_applicable"},
+          "integrity_observed_sha256": {"type": "null"},
+          "image_retention_status": {"const": "not_received"},
+          "landmark_status": {"const": "not_run"},
+          "image_path": {"type": "null"},
+          "sha256": {"type": "null"},
+          "width": {"type": "null"},
+          "height": {"type": "null"},
+          "size_bytes": {"type": "null"},
+          "image_format": {"type": "null"},
+          "landmarks_path": {"type": "null"},
+          "session_error_code": {"const": "incomplete_session"}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"storage_status": {"const": "stored"}},
+        "required": ["storage_status"]
+      },
+      "then": {
+        "required": [
+          "image_path",
+          "sha256",
+          "width",
+          "height",
+          "size_bytes",
+          "image_format"
+        ],
+        "properties": {
+          "capture_status": {"const": "captured"},
+          "image_retention_status": {"const": "stored"},
+          "image_path": {"type": "string"},
+          "sha256": {"type": "string", "pattern": "^[a-fA-F0-9]{64}$"},
+          "width": {"type": "integer", "minimum": 1},
+          "height": {"type": "integer", "minimum": 1},
+          "size_bytes": {"type": "integer", "minimum": 1},
+          "image_format": {"const": "image/jpeg"},
+          "integrity_status": {
+            "enum": ["pending", "verified", "sha256_mismatch", "verification_error"]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"storage_status": {"const": "write_failed"}},
+        "required": ["storage_status"]
+      },
+      "then": {
+        "required": ["storage_error_code"],
+        "properties": {
+          "capture_status": {"const": "captured"},
+          "selected_for_view": {"const": false},
+          "integrity_status": {"const": "not_applicable"},
+          "integrity_observed_sha256": {"type": "null"},
+          "image_retention_status": {"type": "null"},
+          "image_path": {"type": "null"},
+          "sha256": {"type": "null"},
+          "width": {"type": "null"},
+          "height": {"type": "null"},
+          "size_bytes": {"type": "null"},
+          "image_format": {"type": "null"},
+          "landmark_status": {"const": "not_run"},
+          "landmarks_path": {"type": "null"},
+          "storage_error_code": {"const": "storage_write_error"}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"storage_status": {"const": "discarded_by_policy"}},
+        "required": ["storage_status"]
+      },
+      "then": {
+        "properties": {
+          "capture_status": {"const": "captured"},
+          "selected_for_view": {"const": false},
+          "integrity_status": {"const": "not_applicable"},
+          "integrity_observed_sha256": {"type": "null"},
+          "image_retention_status": {"const": "discarded_by_policy"},
+          "image_path": {"type": "null"},
+          "sha256": {"type": "null"},
+          "width": {"type": "null"},
+          "height": {"type": "null"},
+          "size_bytes": {"type": "null"},
+          "image_format": {"type": "null"},
+          "landmark_status": {"const": "not_run"},
+          "landmarks_path": {"type": "null"}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"storage_status": {"enum": ["not_received", "not_attempted"]}},
+        "required": ["storage_status"]
+      },
+      "then": {
+        "properties": {
+          "selected_for_view": {"const": false},
+          "integrity_status": {"const": "not_applicable"},
+          "integrity_observed_sha256": {"type": "null"},
+          "image_path": {"type": "null"},
+          "sha256": {"type": "null"},
+          "width": {"type": "null"},
+          "height": {"type": "null"},
+          "size_bytes": {"type": "null"},
+          "image_format": {"type": "null"},
+          "landmark_status": {"const": "not_run"},
+          "landmarks_path": {"type": "null"}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"integrity_status": {"enum": ["verified", "sha256_mismatch"]}},
+        "required": ["integrity_status"]
+      },
+      "then": {
+        "required": ["integrity_observed_sha256"],
+        "properties": {
+          "storage_status": {"const": "stored"},
+          "integrity_observed_sha256": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{64}$"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"integrity_status": {"enum": ["not_applicable", "pending", "verified"]}},
+        "required": ["integrity_status"]
+      },
+      "then": {
+        "properties": {"integrity_error_code": {"type": "null"}}
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "integrity_status": {"enum": ["not_applicable", "pending", "verification_error"]}
+        },
+        "required": ["integrity_status"]
+      },
+      "then": {
+        "properties": {"integrity_observed_sha256": {"type": "null"}}
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "storage_status": {
+            "enum": ["stored", "discarded_by_policy", "not_received", "not_attempted"]
+          }
+        },
+        "required": ["storage_status"]
+      },
+      "then": {
+        "properties": {"storage_error_code": {"type": "null"}}
+      }
+    },
+    {
+      "if": {
+        "properties": {"integrity_status": {"const": "sha256_mismatch"}},
+        "required": ["integrity_status"]
+      },
+      "then": {
+        "properties": {
+          "selected_for_view": {"const": false},
+          "integrity_error_code": {"const": "sha256_mismatch"}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"capture_status": {"const": "missing"}},
+        "required": ["capture_status"]
+      },
+      "then": {
+        "properties": {"capture_error_code": {"type": "null"}}
+      }
+    },
+    {
+      "if": {
+        "properties": {"capture_status": {"enum": ["captured", "failed"]}},
+        "required": ["capture_status"]
+      },
+      "then": {
+        "properties": {"session_error_code": {"type": "null"}}
+      }
+    },
+    {
+      "if": {
+        "properties": {"integrity_status": {"const": "verification_error"}},
+        "required": ["integrity_status"]
+      },
+      "then": {
+        "properties": {
+          "selected_for_view": {"const": false},
+          "integrity_error_code": {"const": "integrity_verification_error"}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"landmark_status": {"enum": ["succeeded", "no_pose"]}},
+        "required": ["landmark_status"]
+      },
+      "then": {
+        "required": ["landmarks_path"],
+        "properties": {
+          "capture_status": {"const": "captured"},
+          "storage_status": {"const": "stored"},
+          "landmarks_path": {"type": "string"},
+          "landmark_error_code": {"type": "null"}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"landmark_status": {"const": "error"}},
+        "required": ["landmark_status"]
+      },
+      "then": {
+        "properties": {
+          "capture_status": {"const": "captured"},
+          "storage_status": {"const": "stored"},
+          "landmark_error_code": {
+            "enum": [
+              "pose_model_unavailable",
+              "invalid_pose_image",
+              "pose_service_error",
+              "other"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"landmark_status": {"enum": ["not_run", "pending"]}},
+        "required": ["landmark_status"]
+      },
+      "then": {
+        "properties": {
+          "landmarks_path": {"type": "null"},
+          "landmark_error_code": {"type": "null"}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"orientation_confirmed": {"const": true}},
+        "required": ["orientation_confirmed"]
+      },
+      "then": {
+        "properties": {
+          "orientation_confirmation_source": {"enum": ["participant", "operator"]}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"orientation_confirmed": {"const": false}},
+        "required": ["orientation_confirmed"]
+      },
+      "then": {
+        "properties": {
+          "orientation_confirmation_source": {"const": "not_confirmed"}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"capture_quality_status": {"const": "usable"}},
+        "required": ["capture_quality_status"]
+      },
+      "then": {
+        "properties": {
+          "capture_status": {"const": "captured"}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"selected_for_view": {"const": true}},
+        "required": ["selected_for_view"]
+      },
+      "then": {
+        "properties": {
+          "capture_status": {"const": "captured"},
+          "capture_quality_status": {"const": "usable"},
+          "storage_status": {"const": "stored"},
+          "integrity_status": {"const": "verified"},
+          "capture_error_code": {"type": "null"},
+          "storage_error_code": {"type": "null"},
+          "integrity_error_code": {"type": "null"},
+          "session_error_code": {"type": "null"},
+          "orientation_confirmed": {"const": true},
+          "orientation_confirmation_source": {"enum": ["participant", "operator"]},
+          "image_path": {"type": "string"},
+          "sha256": {"type": "string", "pattern": "^[a-fA-F0-9]{64}$"},
+          "integrity_observed_sha256": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{64}$"
+          },
+          "width": {"type": "integer", "minimum": 1},
+          "height": {"type": "integer", "minimum": 1},
+          "size_bytes": {"type": "integer", "minimum": 1},
+          "image_format": {"const": "image/jpeg"}
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "errorCode": {
+      "type": "string",
+      "enum": [
+        "camera_timeout",
+        "invalid_jpeg",
+        "image_decode_error",
+        "storage_write_error",
+        "sha256_mismatch",
+        "integrity_verification_error",
+        "pose_model_unavailable",
+        "invalid_pose_image",
+        "pose_service_error",
+        "participant_cancelled",
+        "incomplete_session",
+        "other"
+      ]
+    },
+    "nullableErrorCode": {
+      "oneOf": [
+        {"type": "null"},
+        {"$ref": "#/$defs/errorCode"}
+      ]
+    }
+  }
+}

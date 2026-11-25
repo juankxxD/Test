@@ -1,0 +1,79 @@
+{
+  "schema_version": "1.0.0-draft",
+  "participant_id": "P-EXAMPLE-001",
+  "session_id": "20000000-0000-4000-8000-000000000001",
+  "capture_id": "10000000-0000-4000-8000-000000000001",
+  "view": "front",
+  "image": {
+    "path": "images/P-EXAMPLE-001/20000000-0000-4000-8000-000000000001/front.jpg",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "width": 640,
+    "height": 480
+  },
+  "model": {
+    "name": "MediaPipe Pose Landmarker",
+    "model_version": null,
+    "mediapipe_version": null,
+    "running_mode": "IMAGE",
+    "num_poses": 1,
+    "task_asset_sha256": null
+  },
+  "processed_at_utc": "2026-11-18T21:00:01Z",
+  "coordinate_semantics": {
+    "x_y": "normalized_image_coordinates",
+    "z": "model_relative_depth_estimate_not_metric",
+    "world_landmarks_included": false
+  },
+  "processing_status": "succeeded",
+  "pose_result": {
+    "pose_detected": true,
+    "landmarks": [
+      {"id": 0, "x": 0.500, "y": 0.120, "z": 0.000, "visibility": 0.99},
+      {"id": 1, "x": 0.492, "y": 0.112, "z": 0.000, "visibility": 0.99},
+      {"id": 2, "x": 0.484, "y": 0.112, "z": 0.000, "visibility": 0.99},
+      {"id": 3, "x": 0.477, "y": 0.114, "z": 0.000, "visibility": 0.99},
+      {"id": 4, "x": 0.508, "y": 0.112, "z": 0.000, "visibility": 0.99},
+      {"id": 5, "x": 0.516, "y": 0.112, "z": 0.000, "visibility": 0.99},
+      {"id": 6, "x": 0.523, "y": 0.114, "z": 0.000, "visibility": 0.99},
+      {"id": 7, "x": 0.465, "y": 0.130, "z": 0.010, "visibility": 0.98},
+      {"id": 8, "x": 0.535, "y": 0.130, "z": 0.010, "visibility": 0.98},
+      {"id": 9, "x": 0.490, "y": 0.145, "z": 0.005, "visibility": 0.98},
+      {"id": 10, "x": 0.510, "y": 0.145, "z": 0.005, "visibility": 0.98},
+      {"id": 11, "x": 0.430, "y": 0.235, "z": 0.020, "visibility": 0.98},
+      {"id": 12, "x": 0.570, "y": 0.235, "z": 0.020, "visibility": 0.98},
+      {"id": 13, "x": 0.405, "y": 0.340, "z": 0.030, "visibility": 0.97},
+      {"id": 14, "x": 0.595, "y": 0.340, "z": 0.030, "visibility": 0.97},
+      {"id": 15, "x": 0.400, "y": 0.445, "z": 0.040, "visibility": 0.96},
+      {"id": 16, "x": 0.600, "y": 0.445, "z": 0.040, "visibility": 0.96},
+      {"id": 17, "x": 0.395, "y": 0.455, "z": 0.040, "visibility": 0.95},
+      {"id": 18, "x": 0.605, "y": 0.455, "z": 0.040, "visibility": 0.95},
+      {"id": 19, "x": 0.398, "y": 0.452, "z": 0.040, "visibility": 0.95},
+      {"id": 20, "x": 0.602, "y": 0.452, "z": 0.040, "visibility": 0.95},
+      {"id": 21, "x": 0.403, "y": 0.450, "z": 0.040, "visibility": 0.95},
+      {"id": 22, "x": 0.597, "y": 0.450, "z": 0.040, "visibility": 0.95},
+      {"id": 23, "x": 0.460, "y": 0.490, "z": 0.010, "visibility": 0.98},
+      {"id": 24, "x": 0.540, "y": 0.490, "z": 0.010, "visibility": 0.98},
+      {"id": 25, "x": 0.460, "y": 0.690, "z": 0.000, "visibility": 0.98},
+      {"id": 26, "x": 0.540, "y": 0.690, "z": 0.000, "visibility": 0.98},
+      {"id": 27, "x": 0.460, "y": 0.900, "z": -0.010, "visibility": 0.97},
+      {"id": 28, "x": 0.540, "y": 0.900, "z": -0.010, "visibility": 0.97},
+      {"id": 29, "x": 0.455, "y": 0.925, "z": -0.010, "visibility": 0.96},
+      {"id": 30, "x": 0.545, "y": 0.925, "z": -0.010, "visibility": 0.96},
+      {"id": 31, "x": 0.450, "y": 0.945, "z": 0.020, "visibility": 0.96},
+      {"id": 32, "x": 0.550, "y": 0.945, "z": 0.020, "visibility": 0.96}
+    ],
+    "connections": [
+      [0, 1], [1, 2], [2, 3], [3, 7], [0, 4], [4, 5], [5, 6], [6, 8],
+      [9, 10], [11, 12], [11, 13], [13, 15], [15, 17], [15, 19], [15, 21],
+      [17, 19], [12, 14], [14, 16], [16, 18], [16, 20], [16, 22], [18, 20],
+      [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [27, 29], [29, 31],
+      [27, 31], [24, 26], [26, 28], [28, 30], [30, 32], [28, 32]
+    ],
+    "readiness": {
+      "ready": true,
+      "state": "processing",
+      "message": "Encuadre completo. Mantén la posición para capturar automáticamente."
+    }
+  },
+  "error": null
+}

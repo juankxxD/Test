@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.org/posture-ai/schemas/session.schema.json",
+  "title": "Posture AI session validation summary",
+  "description": "Derived session-level results; the manifest/file validator must compute and verify these values from capture rows and stored artifacts.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "participant_id",
+    "session_id",
+    "capture_session_complete",
+    "selected_captures",
+    "posture_evaluation_status",
+    "reason_codes"
+  ],
+  "properties": {
+    "schema_version": {"type": "string", "const": "1.0.0-draft"},
+    "participant_id": {
+      "type": "string",
+      "pattern": "^P-[A-Za-z0-9_-]+$"
+    },
+    "session_id": {"type": "string", "format": "uuid"},
+    "capture_session_complete": {
+      "type": "boolean",
+      "description": "True only when exactly one selected, stored and integrity-verified image exists for each of the four views."
+    },
+    "selected_captures": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {"$ref": "#/$defs/selectedCapture"}
+    },
+    "posture_evaluation_status": {
+      "type": "string",
+      "enum": ["pending", "ready", "not_assessable"],
+      "description": "Derived independently from capture_session_complete; a complete capture session may be not_assessable."
+    },
+    "reason_codes": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "capture_session_incomplete",
+          "integrity_not_verified",
+          "landmark_processing_pending",
+          "landmark_processing_error",
+          "pose_not_detected",
+          "pose_readiness_not_ready",
+          "landmarks_reference_mismatch",
+          "landmarks_schema_invalid"
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "selectedCapture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["capture_id", "view", "sha256"],
+      "properties": {
+        "capture_id": {"type": "string", "format": "uuid"},
+        "view": {
+          "type": "string",
+          "enum": ["front", "left_profile", "back", "right_profile"]
+        },
+        "sha256": {"type": "string", "pattern": "^[a-fA-F0-9]{64}$"}
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {"capture_session_complete": {"const": true}},
+        "required": ["capture_session_complete"]
+      },
+      "then": {
+        "properties": {
+          "selected_captures": {
+            "minItems": 4,
+            "maxItems": 4,
+            "contains": {"properties": {"view": {"const": "front"}}},
+            "minContains": 1,
+            "maxContains": 1
+          }
+        },
+        "allOf": [
+          {
+            "properties": {
+              "selected_captures": {
+                "contains": {"properties": {"view": {"const": "left_profile"}}},
+                "minContains": 1,
+                "maxContains": 1
+              }
+            }
+          },
+          {
+            "properties": {
+              "selected_captures": {
+                "contains": {"properties": {"view": {"const": "back"}}},
+                "minContains": 1,
+                "maxContains": 1
+              }
+            }
+          },
+          {
+            "properties": {
+              "selected_captures": {
+                "contains": {"properties": {"view": {"const": "right_profile"}}},
+                "minContains": 1,
+                "maxContains": 1
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {"capture_session_complete": {"const": false}},
+        "required": ["capture_session_complete"]
+      },
+      "then": {
+        "properties": {
+          "selected_captures": {"maxItems": 3},
+          "posture_evaluation_status": {"not": {"const": "ready"}}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"posture_evaluation_status": {"const": "ready"}},
+        "required": ["posture_evaluation_status"]
+      },
+      "then": {
+        "properties": {
+          "capture_session_complete": {"const": true},
+          "reason_codes": {"maxItems": 0}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"posture_evaluation_status": {"const": "not_assessable"}},
+        "required": ["posture_evaluation_status"]
+      },
+      "then": {
+        "properties": {"reason_codes": {"minItems": 1}}
+      }
+    }
+  ]
+}

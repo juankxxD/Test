@@ -1,0 +1,261 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.org/posture-ai/schemas/landmarks.schema.json",
+  "title": "Posture AI current PoseService record",
+  "description": "Versioned storage envelope. pose_result mirrors the current PoseService response. The current schema deliberately has no presence or world-landmark fields; add them only in a future schema version if the service actually returns them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "participant_id",
+    "session_id",
+    "capture_id",
+    "view",
+    "image",
+    "model",
+    "processed_at_utc",
+    "coordinate_semantics",
+    "processing_status",
+    "pose_result",
+    "error"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0-draft"
+    },
+    "participant_id": {
+      "type": "string",
+      "pattern": "^P-[A-Za-z0-9_-]+$"
+    },
+    "session_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "capture_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "view": {
+      "type": "string",
+      "enum": ["front", "left_profile", "back", "right_profile"]
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "width", "height"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[a-fA-F0-9]{64}$"},
+        "width": {"type": "integer", "minimum": 1},
+        "height": {"type": "integer", "minimum": 1}
+      }
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "model_version",
+        "mediapipe_version",
+        "running_mode",
+        "num_poses",
+        "task_asset_sha256"
+      ],
+      "properties": {
+        "name": {"type": "string", "const": "MediaPipe Pose Landmarker"},
+        "model_version": {"type": ["string", "null"]},
+        "mediapipe_version": {"type": ["string", "null"]},
+        "running_mode": {"type": "string", "const": "IMAGE"},
+        "num_poses": {"type": "integer", "const": 1},
+        "task_asset_sha256": {
+          "type": ["string", "null"],
+          "pattern": "^[a-fA-F0-9]{64}$"
+        }
+      }
+    },
+    "processed_at_utc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "coordinate_semantics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x_y", "z", "world_landmarks_included"],
+      "properties": {
+        "x_y": {
+          "type": "string",
+          "const": "normalized_image_coordinates"
+        },
+        "z": {
+          "type": "string",
+          "const": "model_relative_depth_estimate_not_metric"
+        },
+        "world_landmarks_included": {
+          "type": "boolean",
+          "const": false
+        }
+      }
+    },
+    "processing_status": {
+      "type": "string",
+      "enum": ["succeeded", "error"]
+    },
+    "pose_result": {
+      "oneOf": [
+        {"type": "null"},
+        {"$ref": "#/$defs/poseServiceResponse"}
+      ]
+    },
+    "error": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "message"],
+          "properties": {
+            "code": {
+              "type": "string",
+              "enum": [
+                "camera_timeout",
+                "invalid_jpeg",
+                "image_decode_error",
+                "storage_write_error",
+                "sha256_mismatch",
+                "integrity_verification_error",
+                "pose_model_unavailable",
+                "invalid_pose_image",
+                "pose_service_error",
+                "participant_cancelled",
+                "incomplete_session",
+                "other"
+              ]
+            },
+            "message": {"type": "string", "maxLength": 500}
+          }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "poseServiceResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pose_detected", "landmarks", "connections", "readiness"],
+      "properties": {
+        "pose_detected": {"type": "boolean"},
+        "landmarks": {
+          "type": "array",
+          "maxItems": 33,
+          "items": {"$ref": "#/$defs/imageLandmark"}
+        },
+        "connections": {
+          "type": "array",
+          "minItems": 35,
+          "maxItems": 35,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {"type": "integer", "minimum": 0, "maximum": 32}
+          }
+        },
+        "readiness": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ready", "state", "message"],
+          "properties": {
+            "ready": {"type": "boolean"},
+            "state": {
+              "type": "string",
+              "enum": ["no_person", "poor_quality", "too_far", "processing"]
+            },
+            "message": {"type": "string"}
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {"pose_detected": {"const": true}},
+            "required": ["pose_detected"]
+          },
+          "then": {
+            "properties": {
+              "landmarks": {"minItems": 33, "maxItems": 33}
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {"pose_detected": {"const": false}},
+            "required": ["pose_detected"]
+          },
+          "then": {
+            "properties": {
+              "landmarks": {"maxItems": 0},
+              "readiness": {
+                "properties": {
+                  "ready": {"const": false},
+                  "state": {"const": "no_person"}
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "imageLandmark": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "x", "y", "z", "visibility"],
+      "properties": {
+        "id": {"type": "integer", "minimum": 0, "maximum": 32},
+        "x": {
+          "type": "number",
+          "description": "Normalized horizontal image coordinate; model output is preserved without clipping."
+        },
+        "y": {
+          "type": "number",
+          "description": "Normalized vertical image coordinate; model output is preserved without clipping."
+        },
+        "z": {
+          "type": "number",
+          "description": "Estimated relative depth from the image model, not a metric world coordinate."
+        },
+        "visibility": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {"processing_status": {"const": "succeeded"}},
+        "required": ["processing_status"]
+      },
+      "then": {
+        "properties": {
+          "pose_result": {"$ref": "#/$defs/poseServiceResponse"},
+          "error": {"type": "null"}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"processing_status": {"const": "error"}},
+        "required": ["processing_status"]
+      },
+      "then": {
+        "properties": {
+          "pose_result": {"type": "null"},
+          "error": {"type": "object"}
+        }
+      }
+    }
+  ]
+}

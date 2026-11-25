@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0.0-draft",
+  "participant_id": "P-EXAMPLE-001",
+  "session_id": "20000000-0000-4000-8000-000000000001",
+  "capture_session_complete": true,
+  "selected_captures": [
+    {
+      "capture_id": "10000000-0000-4000-8000-000000000001",
+      "view": "front",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "capture_id": "10000000-0000-4000-8000-000000000002",
+      "view": "left_profile",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "capture_id": "10000000-0000-4000-8000-000000000003",
+      "view": "back",
+      "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+      "capture_id": "10000000-0000-4000-8000-000000000004",
+      "view": "right_profile",
+      "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    }
+  ],
+  "posture_evaluation_status": "not_assessable",
+  "reason_codes": ["pose_not_detected", "landmark_processing_error"]
+}
