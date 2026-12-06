@@ -30,6 +30,168 @@ Para instalar únicamente las dependencias de ejecución, usa
 `backend\requirements.txt`. `requirements-dev.txt` incluye ese archivo y añade
 las herramientas de prueba.
 
+## PostgreSQL e historial persistente
+
+La persistencia SQL se activa al configurar las variables `POSTGRES_*` de
+`backend\.env`. Copia `backend\.env.example` si todavía no tienes `.env` y
+reemplaza `POSTGRES_PASSWORD` por una contraseña local segura. No la guardes en
+el repositorio.
+
+Desde la raíz del proyecto, inicia PostgreSQL 17 con la imagen oficial de
+[pgvector](https://github.com/pgvector/pgvector):
+
+```powershell
+docker compose --env-file backend\.env -f backend\compose.yaml up -d
+```
+
+Aplica las migraciones y luego inicia el backend con ese mismo `.env`:
+
+```powershell
+Push-Location backend
+.\.venv\Scripts\alembic.exe upgrade head
+Pop-Location
+backend\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 --reload --env-file backend\.env
+```
+
+El puerto PostgreSQL se enlaza únicamente a `127.0.0.1`; el volumen
+`posture-postgres-data` conserva la base al reiniciar el contenedor. La
+configuración antigua sigue funcionando sin las variables PostgreSQL; en ese
+modo los endpoints conservan el almacenamiento local JSON existente. Con
+PostgreSQL activo, las sesiones, fotos (rutas/hash), reportes JSONB, métricas y
+observaciones quedan persistidos en SQL y los JPEG continúan en
+`POSTURE_AI_EVALUATIONS_DIR`.
+
+La migración `7a72b7c1d9e3` habilita `vector` y añade la tabla de embeddings.
+Es aditiva y reversible para el esquema; al hacer downgrade conserva la
+extensión instalada para no retirar una extensión que pudiera usar otro objeto
+de la base. No borres el volumen al actualizar la imagen.
+
+El historial aparece en “Evaluaciones guardadas”. La API acepta
+`GET /api/evaluations?limit=20&offset=0` y
+`GET /api/subjects/{subject_code}/evaluations?limit=20&offset=0`; abrir un
+reporte guardado no vuelve a ejecutar MediaPipe si coinciden método,
+umbrales y hashes de las fotografías.
+
+### Visor histórico de landmarks
+
+Al calcular una evaluación completa, el backend guarda en
+`evaluation_pose_results` un snapshot inmutable de los 33 landmarks por
+evaluación y fotografía, junto con la perspectiva, la versión local del
+detector y el SHA-256 de la imagen. Se guardan solo coordenadas y campos de
+confianza que el detector entrega; abrir una evaluación histórica nunca vuelve
+a ejecutar MediaPipe. Las fotos y los landmarks se consultan mediante
+`GET /api/evaluations/{evaluation_id}/photos?subject_code=P-...`; la ruta de
+imagen requiere el mismo código pseudónimo. Los reportes/fotos importados de
+versiones anteriores se muestran sin overlay cuando no tienen snapshots.
+
+En el detalle de evaluación, selecciona una perspectiva para ampliar la foto,
+activar el overlay SVG y seleccionar puntos. La imagen conserva su proporción;
+usa rueda/controles de zoom y arrastra para desplazarte. El overlay se oculta
+si el hash del archivo no corresponde a la evaluación versionada. El código
+pseudónimo limita las consultas, pero no es autenticación; mantén el servicio
+en loopback.
+
+Para asociar una nueva sesión a un sujeto ya creado, selecciona su código
+pseudónimo en la interfaz. La API también acepta
+`POST /api/evaluations` con `{"subject_code":"P-<16 caracteres hexadecimales>"}`;
+el código debe existir. Si se omite, se crea un sujeto nuevo.
+
+La comparación usa solo versiones vigentes y acepta dos IDs de evaluación:
+
+```text
+POST /api/evaluations/compare
+{"evaluation_ids":["<evaluation-uuid-1>","<evaluation-uuid-2>"]}
+GET /api/subjects/{subject_code}/metrics/{metric_name}/evolution?view=front
+```
+
+Solo calcula diferencias si coinciden método, configuración, perspectiva,
+unidad, umbral y landmarks. Los cambios de estado se describen como
+heurísticos; los cambios numéricos no reciben una dirección clínica. El
+endpoint de evolución devuelve valores ausentes y tramos no comparables para
+que la interfaz no grafique series incompatibles.
+
+## Búsqueda semántica local
+
+El modelo fijado es `intfloat/multilingual-e5-small`, revisión
+`614241f622f53c4eeff9890bdc4f31cfecc418b3` (384 dimensiones). Después de
+instalar las dependencias, descarga los pesos una vez a la caché local:
+
+```powershell
+Push-Location backend
+.\.venv\Scripts\python.exe -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('intfloat/multilingual-e5-small', revision='614241f622f53c4eeff9890bdc4f31cfecc418b3')"
+Pop-Location
+```
+
+La descarga es solo de los pesos del modelo. La inferencia usa CPU y modo
+`local_files_only`; no se envían observaciones, fotos ni consultas a servicios
+externos. El modelo se carga una sola vez por proceso. Sin los pesos locales,
+el job queda fallido con instrucciones para descargarlos y la API devuelve un
+error explícito en vez de resultados vacíos.
+
+Pulsa **Indexar observaciones pendientes** en la interfaz, o usa
+`POST /api/embeddings/generate` con `{"batch_size":32}`. El job corre en un
+worker de fondo y su progreso se consulta en `GET /api/embeddings/status`.
+Busca con `POST /api/observations/search`, enviando un código pseudónimo y
+texto; admite filtros `view`, `content_type` (`observation` o `summary`) y un
+máximo de 20 resultados. Las entradas usan `query:` y los documentos usan
+`passage:`, según E5. La indexación cubre todas las versiones conservadas y
+busca únicamente dentro del sujeto solicitado.
+
+Cada vector float32 ocupa 384 × 4 = 1.5 KiB sin contar texto, metadatos ni
+estructura PostgreSQL; el espacio total depende de la longitud de las
+observaciones y del número de versiones indexadas. Reserva aproximadamente
+1 GB de RAM para inferencia CPU y mide el uso real en el equipo objetivo. No
+se crea un índice HNSW/IVFFlat hasta que el volumen de datos justifique su
+coste.
+
+## Asistente RAG local
+
+El asistente usa Ollama instalado en el mismo equipo que ejecuta FastAPI; no
+se agrega un contenedor ni se descargan modelos durante el arranque. Instala
+Ollama desde [ollama.com/download](https://ollama.com/download), inicia el
+servicio local y descarga manualmente el modelo recomendado:
+
+```powershell
+ollama pull qwen2.5:3b
+```
+
+El modelo Qwen 2.5 de 3B cuantizado requiere aproximadamente 2 GB de
+almacenamiento para sus pesos y varios GB de RAM durante la inferencia; se
+recomiendan al menos 8 GB de RAM para el backend, MediaPipe y el modelo local.
+La disponibilidad real depende del sistema y del nivel de cuantización
+publicado por Ollama. Configura `POSTURE_AI_OLLAMA_URL`,
+`POSTURE_AI_OLLAMA_MODEL` y `POSTURE_AI_OLLAMA_TIMEOUT_SECONDS` en el entorno.
+La URL solo admite loopback (`localhost` o `127.0.0.1`); la aplicación no
+redirige consultas a proveedores externos. La generación no bloquea el loop
+asíncrono y un Ollama ausente, lento o sin el modelo se informa mediante el
+estado y respuestas HTTP controladas.
+
+La migración `c13f09a6b814` añade conversaciones, mensajes y referencias
+estructuradas. Aplica la migración existente de forma aditiva, sin eliminar el
+volumen:
+
+```powershell
+Push-Location backend
+.\.venv\Scripts\alembic.exe upgrade head
+Pop-Location
+```
+
+El asistente recupera métricas mediante SQL y observaciones mediante la búsqueda
+pgvector filtrada por sujeto y evaluaciones vigentes. No envía fotos ni reportes
+completos al modelo. Las conversaciones guardan preguntas, respuestas y claves
+de referencia, no copias de reportes. La interfaz incluye el modelo disponible,
+el sujeto/evaluación elegidos, citas y borrado de conversaciones.
+
+Rutas: `GET /api/assistant/status`, `POST /api/assistant/chat`,
+`GET /api/assistant/conversations?subject_code=P-...`,
+`GET /api/assistant/conversations/{id}?subject_code=P-...` y
+`DELETE /api/assistant/conversations/{id}?subject_code=P-...`.
+Las conversaciones requieren un código pseudónimo y no pueden reutilizarse
+desde otro código; esto es aislamiento de consultas, no autorización. El
+proyecto todavía no tiene autenticación. Mantén FastAPI en `127.0.0.1` y no lo
+expongas a la LAN o Internet; antes de un uso multiusuario se requiere
+autenticación y autorización real por sujeto.
+
 Edita `.env` si la ESP32 no resuelve como `posture-ai.local`. No incluyas
 credenciales ni direcciones privadas en archivos versionados. El modelo se
 descarga desde Google y no se incluye en el repositorio. La ruta se puede
@@ -126,6 +288,14 @@ Pop-Location
 | `POST` | `/api/evaluations` | Crear una evaluación de pie |
 | `GET` | `/api/evaluations` | Listar evaluaciones guardadas |
 | `GET` | `/api/evaluations/{id}` | Consultar el progreso de una evaluación |
+| `GET` | `/api/evaluations/{evaluation_id}/photos` | Consultar fotos históricas y snapshots de landmarks, filtrados por sujeto |
+| `GET` | `/api/evaluations/{evaluation_id}/photos/{view}` | Servir una foto histórica validada por sujeto y hash |
+| `GET` | `/api/subjects/{subject_code}/evaluations` | Historial paginado por código pseudónimo |
+| `POST` | `/api/evaluations/compare` | Comparar dos versiones vigentes del mismo sujeto |
+| `GET` | `/api/subjects/{subject_code}/metrics/{metric_name}/evolution` | Consultar la evolución paginada de una métrica y perspectiva |
+| `POST` | `/api/embeddings/generate` | Indexar embeddings pendientes en segundo plano |
+| `GET` | `/api/embeddings/status` | Consultar el estado de indexación |
+| `POST` | `/api/observations/search` | Buscar texto similar, aislado por sujeto |
 | `POST` | `/api/evaluations/{id}/captures/{view}` | Capturar y guardar la siguiente vista |
 | `GET` | `/api/evaluations/{id}/captures/{view}` | Consultar una foto guardada |
 | `DELETE` | `/api/evaluations/{id}` | Eliminar la evaluación y sus fotos |

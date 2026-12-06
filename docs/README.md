@@ -17,6 +17,9 @@ criterios clínicos.
    archivos principales, configuración, endpoints del firmware y de FastAPI.
 5. [Guía para sustentación](./GUIA_PARA_SUSTENTACION.md) — explicación
    académica, limitaciones, posibles mejoras futuras y preguntas frecuentes.
+6. [Diseño de persistencia e IA local](./DISEÑO_PERSISTENCIA_E_IA.md) —
+   auditoría del almacenamiento actual y propuesta de PostgreSQL, historial,
+   pgvector, búsqueda semántica y asistente RAG local.
 
 ## Fuente de verdad
 

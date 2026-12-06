@@ -203,6 +203,43 @@ class EvaluationService:
                     "No se pudo eliminar la evaluación y sus capturas."
                 ) from error
 
+    def stage_delete(self, evaluation_id: str) -> tuple[Path, Path]:
+        with self._lock:
+            session_dir = self._session_dir(evaluation_id)
+            if not session_dir.is_dir():
+                raise EvaluationNotFoundError("La evaluación no existe.")
+            staged_dir = self._storage_dir / (
+                f".{session_dir.name}.deleting-{uuid4().hex}"
+            )
+            try:
+                session_dir.replace(staged_dir)
+            except OSError as error:
+                raise EvaluationStorageError(
+                    "No se pudo preparar la eliminación de la evaluación."
+                ) from error
+            return session_dir, staged_dir
+
+    @staticmethod
+    def restore_staged_delete(
+        session_dir: Path, staged_dir: Path
+    ) -> None:
+        try:
+            if staged_dir.is_dir() and not session_dir.exists():
+                staged_dir.replace(session_dir)
+        except OSError as error:
+            raise EvaluationStorageError(
+                "No se pudo restaurar la evaluación tras cancelar su eliminación."
+            ) from error
+
+    @staticmethod
+    def finalize_staged_delete(staged_dir: Path) -> None:
+        try:
+            shutil.rmtree(staged_dir)
+        except OSError as error:
+            raise EvaluationStorageError(
+                "No se pudo eliminar el directorio de la evaluación."
+            ) from error
+
     def _read_manifest(self, evaluation_id: str) -> dict[str, Any]:
         session_dir = self._session_dir(evaluation_id)
         manifest_path = session_dir / "evaluation.json"
