@@ -11,6 +11,17 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_POSE_MODEL_PATH = BACKEND_DIR / "models" / "pose_landmarker_lite.task"
 DEFAULT_EVALUATION_STORAGE_DIR = BACKEND_DIR / "data" / "evaluations"
 DEFAULT_DATASET_STORAGE_DIR = BACKEND_DIR / "data" / "posture_dataset_v1"
+DEFAULT_EMBEDDING_MODEL_CACHE_DIR = (
+    Path(
+        os.getenv(
+            "LOCALAPPDATA",
+            str(Path.home() / "AppData" / "Local"),
+        )
+    )
+    / "PostureAI"
+    / "models"
+    / "huggingface"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +38,7 @@ class Settings:
     assistant_ollama_url: str = "http://127.0.0.1:11434"
     assistant_ollama_model: str = "qwen2.5:3b"
     assistant_ollama_timeout_seconds: float = 90.0
+    embedding_model_cache_dir: Path = DEFAULT_EMBEDDING_MODEL_CACHE_DIR
 
     def __post_init__(self) -> None:
         parsed_url = urlsplit(self.camera_base_url)
@@ -96,6 +108,17 @@ class Settings:
         if not dataset_dir.is_absolute():
             dataset_dir = BACKEND_DIR / dataset_dir
         dataset_dir = dataset_dir.resolve()
+        embedding_model_cache_dir = Path(
+            os.path.expandvars(
+                os.getenv(
+                    "POSTURE_AI_EMBEDDING_MODEL_CACHE_DIR",
+                    str(DEFAULT_EMBEDDING_MODEL_CACHE_DIR),
+                )
+            )
+        )
+        if not embedding_model_cache_dir.is_absolute():
+            embedding_model_cache_dir = BACKEND_DIR / embedding_model_cache_dir
+        embedding_model_cache_dir = embedding_model_cache_dir.resolve()
 
         database_url = os.getenv("POSTURE_AI_DATABASE_URL")
         if database_url is None and os.getenv("POSTGRES_PASSWORD"):
@@ -129,6 +152,7 @@ class Settings:
             pose_model_path=model_path,
             evaluation_storage_dir=storage_dir,
             dataset_storage_dir=dataset_dir,
+            embedding_model_cache_dir=embedding_model_cache_dir,
             database_url=database_url,
             assistant_ollama_url=os.getenv(
                 "POSTURE_AI_OLLAMA_URL", "http://127.0.0.1:11434"

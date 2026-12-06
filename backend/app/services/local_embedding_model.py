@@ -3,9 +3,12 @@ from __future__ import annotations
 import threading
 import unicodedata
 from collections.abc import Callable, Sequence
+from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+from app.config import DEFAULT_EMBEDDING_MODEL_CACHE_DIR
 
 EMBEDDING_MODEL_NAME = "intfloat/multilingual-e5-small"
 EMBEDDING_MODEL_REVISION = "614241f622f53c4eeff9890bdc4f31cfecc418b3"
@@ -17,8 +20,13 @@ class EmbeddingModelUnavailableError(Exception):
 
 
 class LocalMultilingualE5:
-    def __init__(self, model_loader: Callable[[], Any] | None = None) -> None:
+    def __init__(
+        self,
+        model_loader: Callable[[], Any] | None = None,
+        model_cache_dir: Path = DEFAULT_EMBEDDING_MODEL_CACHE_DIR,
+    ) -> None:
         self._model_loader = model_loader or self._load_local_model
+        self._model_cache_dir = model_cache_dir
         self._model: Any | None = None
         self._model_lock = threading.Lock()
         self._inference_lock = threading.Lock()
@@ -82,8 +90,7 @@ class LocalMultilingualE5:
             )
         return self._model
 
-    @staticmethod
-    def _load_local_model() -> Any:
+    def _load_local_model(self) -> Any:
         try:
             from huggingface_hub import snapshot_download
             from huggingface_hub.errors import (
@@ -100,6 +107,7 @@ class LocalMultilingualE5:
             model_path = snapshot_download(
                 repo_id=EMBEDDING_MODEL_NAME,
                 revision=EMBEDDING_MODEL_REVISION,
+                cache_dir=str(self._model_cache_dir),
                 local_files_only=True,
             )
         except (HfHubHTTPError, LocalEntryNotFoundError, OSError) as error:

@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import math
+import secrets
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,7 @@ from app.db.models import (
     PostureMetric,
     PostureObservation,
     Subject,
+    utc_now,
 )
 from app.services.evaluation_service import VIEWS
 
@@ -110,9 +112,7 @@ class EvaluationStore:
                         "No existe un sujeto con ese código pseudónimo."
                     )
                 if subject is None:
-                    subject = Subject(pseudonym=f"P-{uuid4().hex[:16]}")
-                    db.add(subject)
-                    db.flush()
+                    subject = self._create_unique_subject(db)
                 created_at = parse_datetime(manifest.get("created_at"))
                 capture_session = CaptureSession(
                     id=session_uuid,
@@ -129,6 +129,54 @@ class EvaluationStore:
         except (ValueError, SQLAlchemyError) as error:
             raise EvaluationPersistenceError(
                 "No se pudo registrar la sesión de evaluación."
+            ) from error
+
+    @staticmethod
+    def _create_unique_subject(db: Any) -> Subject:
+        for _ in range(32):
+            pseudonym = f"P-{secrets.token_hex(8).lower()}"
+            existing = db.scalar(
+                select(Subject).where(Subject.pseudonym == pseudonym)
+            )
+            if existing is not None:
+                continue
+            subject = Subject(pseudonym=pseudonym)
+            try:
+                with db.begin_nested():
+                    db.add(subject)
+                    db.flush()
+                return subject
+            except IntegrityError:
+                continue
+        raise EvaluationPersistenceError(
+            "No se pudo generar un código pseudónimo único."
+        )
+
+    def list_subjects(
+        self, limit: int = 100, offset: int = 0
+    ) -> tuple[list[dict[str, Any]], int]:
+        try:
+            with self._sessions() as db:
+                total = db.scalar(select(func.count(Subject.id))) or 0
+                subjects = db.scalars(
+                    select(Subject)
+                    .order_by(Subject.created_at.desc(), Subject.id.desc())
+                    .offset(offset)
+                    .limit(limit)
+                ).all()
+                return (
+                    [
+                        {
+                            "subject_code": subject.pseudonym,
+                            "created_at": subject.created_at.isoformat(),
+                        }
+                        for subject in subjects
+                    ],
+                    total,
+                )
+        except SQLAlchemyError as error:
+            raise EvaluationPersistenceError(
+                "No se pudieron listar los sujetos pseudónimos."
             ) from error
 
     def record_photo(
@@ -221,9 +269,7 @@ class EvaluationStore:
             with self._sessions.begin() as db:
                 capture_session = db.get(CaptureSession, session_uuid)
                 if capture_session is None:
-                    subject = Subject(pseudonym=f"P-{uuid4().hex[:16]}")
-                    db.add(subject)
-                    db.flush()
+                    subject = self._create_unique_subject(db)
                     capture_session = CaptureSession(
                         id=session_uuid,
                         subject_id=subject.id,

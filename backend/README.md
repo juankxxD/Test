@@ -12,6 +12,19 @@ médico ni recomendación clínica.
 - Python 3.11 o posterior.
 - ESP32 encendida y accesible desde el equipo que ejecuta el backend.
 
+## Interfaz React
+
+La aplicación de producción se construye desde `frontend/` con
+`npm ci` y `npm run build`. Cuando existe `frontend/dist`, FastAPI sirve el
+cliente desde `/`; la interfaz embebida anterior permanece en `/legacy`. Si
+todavía no se ha generado el build, `/` mantiene la interfaz anterior.
+
+Para desarrollo, inicia FastAPI en `127.0.0.1:8000` y ejecuta `npm run dev`
+desde `frontend/`. Vite escucha en `127.0.0.1:5173` y reenvía `/api` al backend.
+Consulta [la guía del frontend](../frontend/README.md) para los comandos de
+desarrollo y validación. La aplicación no tiene autenticación; debe permanecer
+en loopback.
+
 ## Instalación en Windows (PowerShell)
 
 Desde la carpeta raíz del proyecto:
@@ -114,16 +127,24 @@ que la interfaz no grafique series incompatibles.
 
 El modelo fijado es `intfloat/multilingual-e5-small`, revisión
 `614241f622f53c4eeff9890bdc4f31cfecc418b3` (384 dimensiones). Después de
-instalar las dependencias, descarga los pesos una vez a la caché local:
+instalar las dependencias, descarga los pesos una vez a la caché local, fuera
+de OneDrive. En Windows, el valor predeterminado es
+`%LOCALAPPDATA%\PostureAI\models\huggingface`; se puede cambiar con
+`POSTURE_AI_EMBEDDING_MODEL_CACHE_DIR`:
 
 ```powershell
 Push-Location backend
-.\.venv\Scripts\python.exe -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('intfloat/multilingual-e5-small', revision='614241f622f53c4eeff9890bdc4f31cfecc418b3')"
+.\.venv\Scripts\python.exe -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.15.0+cpu"
+.\.venv\Scripts\python.exe -m pip install "sentence-transformers>=5.0,<6.0"
+$env:POSTURE_AI_EMBEDDING_MODEL_CACHE_DIR = Join-Path $env:LOCALAPPDATA "PostureAI\models\huggingface"
+.\.venv\Scripts\python.exe -c "from huggingface_hub import snapshot_download; snapshot_download(repo_id='intfloat/multilingual-e5-small', revision='614241f622f53c4eeff9890bdc4f31cfecc418b3', cache_dir=r'$env:POSTURE_AI_EMBEDDING_MODEL_CACHE_DIR')"
 Pop-Location
 ```
 
-La descarga es solo de los pesos del modelo. La inferencia usa CPU y modo
-`local_files_only`; no se envían observaciones, fotos ni consultas a servicios
+Si se configura una ruta diferente en `.env`, usa ese mismo valor para la
+descarga. La descarga es explícita; al arrancar, el servicio consulta solo la
+caché configurada (`local_files_only`) y no intenta descargar el modelo. La
+inferencia usa CPU; no se envían observaciones, fotos ni consultas a servicios
 externos. El modelo se carga una sola vez por proceso. Sin los pesos locales,
 el job queda fallido con instrucciones para descargarlos y la API devuelve un
 error explícito en vez de resultados vacíos.

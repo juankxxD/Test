@@ -6,6 +6,7 @@ import threading
 import unicodedata
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -31,9 +32,18 @@ class SemanticSearchService:
         self,
         store: EvaluationStore,
         embedder: LocalMultilingualE5 | None = None,
+        *,
+        embedding_cache_dir: Path | None = None,
     ) -> None:
         self._store = store
-        self._embedder = embedder or LocalMultilingualE5()
+        if embedder is not None:
+            self._embedder = embedder
+        elif embedding_cache_dir is not None:
+            self._embedder = LocalMultilingualE5(
+                model_cache_dir=embedding_cache_dir
+            )
+        else:
+            self._embedder = LocalMultilingualE5()
 
     def index_pending(self, batch_size: int) -> dict[str, int]:
         processed_evaluations = 0

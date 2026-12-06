@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
@@ -171,8 +172,20 @@ class CameraService:
     async def iter_snapshot_frames(
         self, first_frame: bytes
     ) -> AsyncIterator[bytes]:
-        image_bytes = first_frame
+        yield (
+            b"--frame\r\n"
+            b"Content-Type: image/jpeg\r\n"
+            + f"Content-Length: {len(first_frame)}\r\n\r\n".encode("ascii")
+            + first_frame
+            + b"\r\n"
+        )
         while True:
+            await asyncio.sleep(0.5)
+            try:
+                image_bytes = await self.get_snapshot()
+            except CameraServiceError:
+                await asyncio.sleep(1.0)
+                continue
             yield (
                 b"--frame\r\n"
                 b"Content-Type: image/jpeg\r\n"
@@ -180,18 +193,32 @@ class CameraService:
                 + image_bytes
                 + b"\r\n"
             )
-            await asyncio.sleep(0.5)
-            image_bytes = await self.get_snapshot()
 
-    @staticmethod
-    def iter_mjpeg_frames(capture: cv2.VideoCapture) -> Iterator[bytes]:
+    def iter_mjpeg_frames(self, capture: cv2.VideoCapture) -> Iterator[bytes]:
+        reconnect_attempts = 3
+        reconnect_delay_seconds = 1.0
+        last_frame_at = time.monotonic()
         try:
             while True:
                 has_frame, frame = capture.read()
                 if not has_frame:
-                    raise CameraUnavailableError(
-                        "El stream de la cámara dejó de entregar fotogramas."
-                    )
+                    capture.release()
+                    recovered_capture: cv2.VideoCapture | None = None
+                    for attempt in range(reconnect_attempts):
+                        time.sleep(reconnect_delay_seconds * (attempt + 1))
+                        try:
+                            recovered_capture = self.open_stream()
+                            break
+                        except CameraUnavailableError:
+                            continue
+                    if recovered_capture is None:
+                        raise CameraUnavailableError(
+                            "El stream de la cámara dejó de entregar fotogramas "
+                            "después de varios intentos de reconexión."
+                        )
+                    capture = recovered_capture
+                    last_frame_at = time.monotonic()
+                    continue
 
                 encoded, jpeg = cv2.imencode(".jpg", frame)
                 if not encoded:
@@ -199,6 +226,7 @@ class CameraService:
                         "No se pudo codificar un fotograma JPEG."
                     )
                 image_bytes = jpeg.tobytes()
+                last_frame_at = time.monotonic()
                 yield (
                     b"--frame\r\n"
                     b"Content-Type: image/jpeg\r\n"

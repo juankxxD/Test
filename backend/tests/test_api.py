@@ -173,7 +173,7 @@ def test_preview_page_has_live_stream_and_status_script(
 ) -> None:
     application, _, _ = camera_client
 
-    response = get(application, "/")
+    response = get(application, "/legacy")
 
     assert response.status_code == 200
     assert 'src="/api/camera/stream"' in response.text
@@ -194,7 +194,7 @@ def test_main_page_includes_posture_observation_section(
 ) -> None:
     application, _, _ = camera_client
 
-    response = get(application, "/")
+    response = get(application, "/legacy")
 
     assert response.status_code == 200
     html = response.text

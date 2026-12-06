@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import importlib.util
 import os
+import re
 from pathlib import Path
 from uuid import UUID
 
@@ -121,6 +122,48 @@ def test_postgres_store_connection_uses_isolated_sqlite(tmp_path: Path) -> None:
         store.check_connection()
     finally:
         store.close()
+
+
+def test_subject_auto_generation_reuse_and_listing(tmp_path: Path) -> None:
+    app, store, _ = create_database_app(tmp_path)
+
+    first = api_request(app, "POST", "/api/evaluations")
+    second = api_request(app, "POST", "/api/evaluations")
+
+    assert first.status_code == 201
+    assert second.status_code == 201
+    first_code = first.json()["subject_code"]
+    second_code = second.json()["subject_code"]
+    assert re.fullmatch(r"P-[0-9a-f]{16}", first_code)
+    assert re.fullmatch(r"P-[0-9a-f]{16}", second_code)
+    assert first_code != second_code
+
+    reused = api_request(
+        app,
+        "POST",
+        "/api/evaluations",
+        {"subject_code": first_code},
+    )
+    assert reused.status_code == 201
+    assert reused.json()["subject_code"] == first_code
+
+    subjects = api_request(app, "GET", "/api/subjects?limit=100&offset=0")
+    assert subjects.status_code == 200
+    assert subjects.json()["total"] == 2
+    listed_codes = {
+        item["subject_code"] for item in subjects.json()["items"]
+    }
+    assert listed_codes == {first_code, second_code}
+
+    unknown = api_request(
+        app,
+        "POST",
+        "/api/evaluations",
+        {"subject_code": "P-0000000000000000"},
+    )
+    assert unknown.status_code == 404
+
+    store.close()
 
 
 def test_evaluations_persist_restore_paginate_and_delete(tmp_path: Path) -> None:

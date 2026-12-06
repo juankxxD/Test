@@ -33,6 +33,7 @@ from app.db.models import (
 from app.db.store import (
     AssistantEvaluationNotFoundError,
     AssistantSubjectMismatchError,
+    EvaluationPersistenceError,
     EvaluationStore,
 )
 from app.main import create_app
@@ -43,6 +44,7 @@ from app.services.ollama_local_provider import (
 )
 from app.services.posture_assistant_service import (
     AssistantResponseValidationError,
+    INSUFFICIENT_EVIDENCE_ANSWER,
     PostureAssistantService,
 )
 
@@ -227,6 +229,24 @@ def test_chat_uses_sql_metrics_validates_sources_and_persists_conversation(
         assert loaded["messages"][1]["references"][0]["evaluation_id"] == str(
             evaluation_id
         )
+        continued = asyncio.run(
+            service.chat(
+                subject_code=SUBJECT_A,
+                question="¿Qué observación aparece?",
+                evaluation_id=None,
+                conversation_id=UUID(result["conversation_id"]),
+            )
+        )
+        assert continued["conversation_id"] == result["conversation_id"]
+        loaded = store.get_assistant_conversation(
+            UUID(result["conversation_id"]), SUBJECT_A
+        )
+        assert [message["role"] for message in loaded["messages"]] == [
+            "user",
+            "assistant",
+            "user",
+            "assistant",
+        ]
     finally:
         store.close()
 
@@ -340,6 +360,50 @@ def test_semantic_retrieval_adds_observation_reference_for_selected_subject(
         store.close()
 
 
+def test_semantic_persistence_failure_falls_back_to_structured_context(
+    tmp_path: Path,
+) -> None:
+    store = make_store(tmp_path)
+    evaluation_id, _ = add_evaluation(
+        store, SUBJECT_A, 7.5, "Se observan hombros inclinados."
+    )
+
+    class UnavailableSemanticSearch(FakeSemanticSearch):
+        def search(self, subject_code: str, query: str, **kwargs: Any) -> list[dict[str, Any]]:
+            raise EvaluationPersistenceError("pgvector no disponible")
+
+    provider = FakeProvider(
+        json.dumps(
+            {
+                "answer": "La observación describe una inclinación.",
+                "used_source_ids": ["source-1"],
+                "insufficient_evidence": False,
+            }
+        )
+    )
+    service = PostureAssistantService(
+        store, UnavailableSemanticSearch(), provider
+    )
+    try:
+        result = asyncio.run(
+            service.chat(
+                subject_code=SUBJECT_A,
+                question="¿Qué observación aparece?",
+                evaluation_id=None,
+                conversation_id=None,
+            )
+        )
+        assert "pgvector no disponible" not in result["answer"]
+        assert result["retrieval_warning"] is not None
+        assert "Se observan hombros inclinados." in provider.last_prompt
+        assert all(
+            source["evaluation_id"] == str(evaluation_id)
+            for source in result["sources"]
+        )
+    finally:
+        store.close()
+
+
 def test_historical_question_uses_comparison_service_and_cites_both_evaluations(
     tmp_path: Path,
 ) -> None:
@@ -432,6 +496,20 @@ def test_response_validation_rejects_unknown_references_and_unfounded_numbers() 
             ),
             sources,
         )
+
+    answer, source_ids, insufficient = PostureAssistantService._validate_response(
+        json.dumps(
+            {
+                "answer": "[source-1]",
+                "used_source_ids": ["source-1"],
+                "insufficient_evidence": False,
+            }
+        ),
+        sources,
+    )
+    assert answer == INSUFFICIENT_EVIDENCE_ANSWER
+    assert source_ids == []
+    assert insufficient is True
     answer, source_ids, insufficient = PostureAssistantService._validate_response(
         json.dumps(
             {
@@ -445,6 +523,62 @@ def test_response_validation_rejects_unknown_references_and_unfounded_numbers() 
     assert insufficient is True
     assert source_ids == []
     assert "No puedo confirmar" in answer
+
+    answer, source_ids, insufficient = PostureAssistantService._validate_response(
+        json.dumps(
+            {
+                "answer": "El resultado fue 7.5 [source-1].",
+                "used_source_ids": ["source-1"],
+                "insufficient_evidence": False,
+            }
+        ),
+        sources,
+    )
+    assert answer == "El resultado fue 7.5."
+    assert source_ids == ["source-1"]
+    assert insufficient is False
+
+    with pytest.raises(AssistantResponseValidationError):
+        PostureAssistantService._validate_response(
+            json.dumps(
+                {
+                    "answer": "El resultado fue 7.5 [source-99].",
+                    "used_source_ids": ["source-1"],
+                    "insufficient_evidence": False,
+                }
+            ),
+            sources,
+        )
+
+
+def test_assistant_context_is_bounded_for_local_generation() -> None:
+    evaluation = {
+        "id": str(uuid4()),
+        "created_at": "2026-01-01T00:00:00+00:00",
+        "status": "ready",
+        "method": "geometric_heuristic_v3",
+        "views": [],
+        "metrics": [],
+        "observations": [
+            {
+                "id": str(uuid4()),
+                "title": f"Observación {index}",
+                "text": "Observación postural de prueba.",
+                "severity": "info",
+                "view": "front",
+                "view_status": "ready",
+                "related_metrics": [],
+            }
+            for index in range(12)
+        ],
+    }
+
+    sources = PostureAssistantService._build_sources(
+        [evaluation], comparison=None, intent="observation"
+    )
+
+    assert len(sources) == 8
+    assert all(source["source_type"] == "observation" for source in sources)
 
 
 def test_evaluation_deletion_removes_assistant_references_but_keeps_conversation(
@@ -496,6 +630,8 @@ def test_ollama_status_reports_missing_model_and_timeout(monkeypatch) -> None:
     class FakeClient:
         response: FakeResponse | None = None
         generation_response: FakeResponse | None = None
+        generation_responses: list[FakeResponse] | None = None
+        generation_calls = 0
         error: Exception | None = None
         last_payload: dict[str, Any] | None = None
 
@@ -512,6 +648,9 @@ def test_ollama_status_reports_missing_model_and_timeout(monkeypatch) -> None:
 
         async def post(self, url: str, json: dict[str, Any]):
             FakeClient.last_payload = json
+            FakeClient.generation_calls += 1
+            if FakeClient.generation_responses:
+                return FakeClient.generation_responses.pop(0)
             return self.generation_response
 
     monkeypatch.setattr(
@@ -538,8 +677,14 @@ def test_ollama_status_reports_missing_model_and_timeout(monkeypatch) -> None:
         {"models": [{"name": "qwen2.5:3b"}]}
     )
     FakeClient.generation_response = FakeResponse({"response": '{"answer":"ok"}'})
+    FakeClient.generation_responses = [
+        FakeResponse({"response": ""}),
+        FakeResponse({"response": '{"answer":"ok"}'}),
+    ]
+    FakeClient.generation_calls = 0
     generated = asyncio.run(provider.generate("system", "prompt"))
     assert generated == '{"answer":"ok"}'
+    assert FakeClient.generation_calls == 2
     assert FakeClient.last_payload is not None
     assert FakeClient.last_payload["model"] == "qwen2.5:3b"
     assert FakeClient.last_payload["stream"] is False

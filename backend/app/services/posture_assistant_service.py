@@ -7,9 +7,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol
 from uuid import UUID
 
-from app.db.store import (
-    EvaluationStore,
-)
+from app.db.store import EvaluationPersistenceError, EvaluationStore
 from app.services.evaluation_comparison_service import EvaluationComparisonService
 from app.services.local_embedding_model import EmbeddingModelUnavailableError
 from app.services.ollama_local_provider import (
@@ -18,7 +16,7 @@ from app.services.ollama_local_provider import (
 from app.services.semantic_search_service import SemanticSearchService
 
 MAX_CONTEXT_EVALUATIONS = 4
-MAX_CONTEXT_SOURCES = 24
+MAX_CONTEXT_SOURCES = 8
 MAX_OBSERVATION_CONTEXT_CHARS = 800
 MAX_HISTORY_MESSAGES = 8
 MAX_HISTORY_CHARS = 1000
@@ -119,10 +117,10 @@ class PostureAssistantService:
                         evaluation_ids=evaluation_ids,
                         limit=MAX_CONTEXT_EVALUATIONS,
                     )
-            except EmbeddingModelUnavailableError:
+            except (EmbeddingModelUnavailableError, EvaluationPersistenceError):
                 warning = (
-                    "La búsqueda semántica local no está disponible; se usaron "
-                    "observaciones estructuradas recientes."
+                    "La búsqueda semántica local no está disponible; se intentó "
+                    "usar observaciones estructuradas recientes."
                 )
             if not selected_context:
                 selected_context = self._store.get_assistant_context(
@@ -539,8 +537,28 @@ class PostureAssistantService:
             raise AssistantResponseValidationError(
                 "El modelo citó una fuente que no fue recuperada."
             )
+        cited_ids = set(cited)
+        inline_source_ids = set(
+            re.findall(r"\bsource-\d+\b", answer, flags=re.IGNORECASE)
+        )
+        if not inline_source_ids.issubset(cited_ids):
+            raise AssistantResponseValidationError(
+                "La respuesta incluye una fuente que no está citada."
+            )
+        answer = re.sub(
+            r"\bsource-\d+\b", "", answer, flags=re.IGNORECASE
+        )
+        answer = re.sub(r"[\[(]\s*[\])]", "", answer)
+        answer = re.sub(r"\s+([,.;!?])", r"\1", answer)
+        answer = re.sub(r"\s{2,}", " ", answer).strip(" \t,;:")
+        if not answer:
+            return (
+                INSUFFICIENT_EVIDENCE_ANSWER,
+                [],
+                True,
+            )
         if re.search(
-            r"\bsource-\d+\b|\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b",
+            r"\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b",
             answer,
             flags=re.IGNORECASE,
         ):

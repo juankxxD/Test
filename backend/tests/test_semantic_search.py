@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import sys
+from types import ModuleType
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -28,6 +30,8 @@ from app.db.store import EvaluationStore
 from app.main import create_app
 from app.services.local_embedding_model import (
     EMBEDDING_DIMENSION,
+    EMBEDDING_MODEL_NAME,
+    EMBEDDING_MODEL_REVISION,
     EmbeddingModelUnavailableError,
     LocalMultilingualE5,
 )
@@ -69,6 +73,68 @@ class FakeLoader:
     def __call__(self) -> FakeSentenceModel:
         self.calls += 1
         return self.model
+
+
+def test_embedding_model_cache_dir_is_configurable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv(
+        "POSTURE_AI_EMBEDDING_MODEL_CACHE_DIR",
+        r"%LOCALAPPDATA%\PostureAI\models\huggingface",
+    )
+
+    settings = Settings.from_environment()
+
+    assert settings.embedding_model_cache_dir == (
+        tmp_path / "PostureAI" / "models" / "huggingface"
+    ).resolve()
+
+
+def test_local_model_loader_uses_pinned_revision_and_offline_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    snapshot_calls: list[dict[str, Any]] = []
+    model_calls: list[tuple[str, dict[str, Any]]] = []
+
+    def snapshot_download(**kwargs: Any) -> str:
+        snapshot_calls.append(kwargs)
+        return str(tmp_path / "snapshot")
+
+    class FakeSentenceTransformer:
+        def __init__(self, path: str, **kwargs: Any) -> None:
+            model_calls.append((path, kwargs))
+
+    hub_module = ModuleType("huggingface_hub")
+    hub_module.__path__ = []
+    hub_module.snapshot_download = snapshot_download
+    errors_module = ModuleType("huggingface_hub.errors")
+    errors_module.HfHubHTTPError = type("HfHubHTTPError", (Exception,), {})
+    errors_module.LocalEntryNotFoundError = type(
+        "LocalEntryNotFoundError", (Exception,), {}
+    )
+    sentence_transformers_module = ModuleType("sentence_transformers")
+    sentence_transformers_module.SentenceTransformer = FakeSentenceTransformer
+    monkeypatch.setitem(sys.modules, "huggingface_hub", hub_module)
+    monkeypatch.setitem(sys.modules, "huggingface_hub.errors", errors_module)
+    monkeypatch.setitem(
+        sys.modules, "sentence_transformers", sentence_transformers_module
+    )
+
+    model = LocalMultilingualE5(model_cache_dir=tmp_path)._load_local_model()
+
+    assert isinstance(model, FakeSentenceTransformer)
+    assert snapshot_calls == [
+        {
+            "repo_id": EMBEDDING_MODEL_NAME,
+            "revision": EMBEDDING_MODEL_REVISION,
+            "cache_dir": str(tmp_path),
+            "local_files_only": True,
+        }
+    ]
+    assert model_calls == [
+        (str(tmp_path / "snapshot"), {"device": "cpu", "local_files_only": True})
+    ]
 
 
 def api_request(

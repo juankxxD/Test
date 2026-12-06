@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated, Any, Literal
 from urllib.parse import quote
 from uuid import UUID
@@ -12,6 +13,7 @@ import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.config import Settings
 from app.db.store import (
@@ -2023,6 +2025,7 @@ INDEX_HTML = """<!doctype html>
 """
 LOGGER = logging.getLogger(__name__)
 APP_VERSION = "0.1.0"
+FRONTEND_DIST_DIR = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 
 class OperationalStateRequest(BaseModel):
@@ -2197,7 +2200,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         else None
     )
     semantic_search_service = (
-        SemanticSearchService(evaluation_database)
+        SemanticSearchService(
+            evaluation_database,
+            embedding_cache_dir=active_settings.embedding_model_cache_dir,
+        )
         if evaluation_database is not None
         else None
     )
@@ -2270,8 +2276,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     application.state.posture_observation_service = PostureObservationService()
 
-    @application.get("/", response_class=HTMLResponse, include_in_schema=False)
-    async def index() -> HTMLResponse:
+    @application.get("/", include_in_schema=False)
+    async def index() -> Response:
+        frontend_index = FRONTEND_DIST_DIR / "index.html"
+        if frontend_index.is_file():
+            return FileResponse(frontend_index, media_type="text/html")
+        return HTMLResponse(INDEX_HTML)
+
+    @application.get("/legacy", response_class=HTMLResponse, include_in_schema=False)
+    async def legacy_index() -> HTMLResponse:
         return HTMLResponse(INDEX_HTML)
 
     @application.get("/api/health")
@@ -2879,6 +2892,31 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except EvaluationPersistenceError as error:
             raise HTTPException(status_code=503, detail=str(error)) from error
 
+    @application.get("/api/subjects")
+    async def list_subjects(
+        request: Request,
+        limit: int = Query(default=100, ge=1, le=500),
+        offset: int = Query(default=0, ge=0),
+    ) -> dict[str, Any]:
+        database: EvaluationStore | None = request.app.state.evaluation_database
+        if database is None:
+            raise HTTPException(
+                status_code=503,
+                detail="La lista de sujetos requiere PostgreSQL.",
+            )
+        try:
+            subjects, total = await asyncio.to_thread(
+                database.list_subjects, limit, offset
+            )
+            return {
+                "items": subjects,
+                "limit": limit,
+                "offset": offset,
+                "total": total,
+            }
+        except EvaluationPersistenceError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+
     @application.get("/api/subjects/{subject_code}/evaluations")
     async def list_subject_evaluations(
         subject_code: str,
@@ -3375,6 +3413,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             media_type="multipart/x-mixed-replace; boundary=frame",
             headers={"Cache-Control": "no-store", "X-Video-Mode": "opencv"},
         )
+
+    frontend_assets = FRONTEND_DIST_DIR / "assets"
+    if frontend_assets.is_dir():
+        application.mount(
+            "/assets",
+            StaticFiles(directory=str(frontend_assets)),
+            name="frontend-assets",
+        )
+
+    @application.get("/{path:path}", include_in_schema=False)
+    async def frontend_route(path: str) -> Response:
+        if path == "api" or path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="No se encontró la ruta.")
+        frontend_root = FRONTEND_DIST_DIR.resolve()
+        requested_file = (frontend_root / path).resolve()
+        if frontend_root not in requested_file.parents:
+            raise HTTPException(status_code=404, detail="No se encontró el archivo.")
+        if requested_file.is_file():
+            return FileResponse(requested_file)
+        frontend_index = frontend_root / "index.html"
+        if frontend_index.is_file():
+            return FileResponse(frontend_index, media_type="text/html")
+        raise HTTPException(status_code=404, detail="No se encontró la ruta.")
 
     return application
 
